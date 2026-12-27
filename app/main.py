@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel
 
 from app.models.article import Article
 
@@ -17,6 +18,7 @@ from app.services.versioning import (
     create_snapshot,
     save_snapshot,
     list_snapshots,
+    generate_change_report,
 )
 
 
@@ -24,6 +26,12 @@ from app.services.versioning import (
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 METADATA_FILE = PROJECT_ROOT / "data" / "metadata.json"
+
+
+# Request model for snapshot comparison
+class SnapshotComparisonRequest(BaseModel):
+    old_snapshot_id: str
+    new_snapshot_id: str
 
 
 # FastAPI application
@@ -35,6 +43,18 @@ app = FastAPI(
     ),
     version="1.0.0",
 )
+
+
+def find_snapshot(snapshot_id: str):
+    """Find a saved snapshot by its ID."""
+
+    snapshots = list_snapshots()
+
+    for snapshot in snapshots:
+        if snapshot["snapshot_id"] == snapshot_id:
+            return snapshot
+
+    return None
 
 
 @app.get("/")
@@ -124,21 +144,18 @@ def get_versions():
 def create_version():
     """Create and save a snapshot of the current EU AI Act."""
 
-    # Check whether metadata exists.
     if not METADATA_FILE.exists():
         raise HTTPException(
             status_code=500,
             detail="Document metadata not found.",
         )
 
-    # Load document metadata.
     with METADATA_FILE.open(
         "r",
         encoding="utf-8"
     ) as file:
         metadata = json.load(file)
 
-    # Load the current articles.
     articles = get_all_articles()
 
     if not articles:
@@ -147,13 +164,11 @@ def create_version():
             detail="No articles available to create a snapshot.",
         )
 
-    # Create a snapshot from the current data.
     snapshot = create_snapshot(
         articles=articles,
         metadata=metadata,
     )
 
-    # Save the snapshot to the versions directory.
     snapshot_path = save_snapshot(snapshot)
 
     return {
@@ -164,3 +179,52 @@ def create_version():
         "article_count": len(snapshot["articles"]),
         "file": snapshot_path.name,
     }
+
+
+@app.get("/api/v1/act/versions/{snapshot_id}")
+def get_version(snapshot_id: str):
+    """Retrieve a specific snapshot by its ID."""
+
+    snapshot = find_snapshot(snapshot_id)
+
+    if snapshot is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Snapshot {snapshot_id} not found.",
+        )
+
+    return snapshot
+
+
+@app.post("/api/v1/act/versions/compare")
+def compare_versions(request: SnapshotComparisonRequest):
+    """Compare two saved snapshots of the EU AI Act."""
+
+    if request.old_snapshot_id == request.new_snapshot_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Please provide two different snapshot IDs.",
+        )
+
+    old_snapshot = find_snapshot(request.old_snapshot_id)
+    new_snapshot = find_snapshot(request.new_snapshot_id)
+
+    if old_snapshot is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Previous snapshot not found.",
+        )
+
+    if new_snapshot is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Current snapshot not found.",
+        )
+
+    report = generate_change_report(
+        old_snapshot=old_snapshot,
+        new_snapshot=new_snapshot,
+    )
+
+    return report
+
