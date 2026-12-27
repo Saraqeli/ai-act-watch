@@ -3,3 +3,4 @@ httpx
 lxml
 beautifulsoup4
 pytest
+apscheduler>=3.10,<4.0

@@ -1,6 +1,7 @@
 
 import json
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
@@ -12,6 +13,13 @@ from app.services.articles import (
     get_all_articles,
     get_article_by_number,
     search_articles,
+)
+
+from app.services.monitoring import check_for_updates
+
+from app.services.scheduler import (
+    start_scheduler,
+    stop_scheduler,
 )
 
 from app.services.versioning import (
@@ -34,6 +42,20 @@ class SnapshotComparisonRequest(BaseModel):
     new_snapshot_id: str
 
 
+# FastAPI application lifecycle
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Start and stop background services with FastAPI."""
+
+    start_scheduler()
+
+    try:
+        yield
+
+    finally:
+        stop_scheduler()
+
+
 # FastAPI application
 app = FastAPI(
     title="AI Act Watch",
@@ -42,6 +64,7 @@ app = FastAPI(
         "the official European Union AI Act."
     ),
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 
@@ -228,3 +251,24 @@ def compare_versions(request: SnapshotComparisonRequest):
 
     return report
 
+
+@app.post("/api/v1/act/monitor/check")
+async def monitor_check():
+    """Check EUR-Lex for changes to the official EU AI Act."""
+
+    try:
+        result = await check_for_updates()
+
+        return result
+
+    except FileNotFoundError as error:
+        raise HTTPException(
+            status_code=500,
+            detail=str(error),
+        )
+
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=str(error),
+        )
