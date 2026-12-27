@@ -29,6 +29,11 @@ from app.services.versioning import (
     generate_change_report,
 )
 
+from app.services.reports import (
+    list_change_reports,
+    get_change_report,
+)
+
 
 # Project paths
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -248,6 +253,28 @@ def compare_versions(request: SnapshotComparisonRequest):
         old_snapshot=old_snapshot,
         new_snapshot=new_snapshot,
     )
+
+    return report
+
+
+@app.get("/api/v1/act/reports")
+def get_reports():
+    """Retrieve summaries of all persisted change reports."""
+
+    return list_change_reports()
+
+
+@app.get("/api/v1/act/reports/{report_id}")
+def retrieve_report(report_id: str):
+    """Retrieve a complete persisted change report."""
+
+    report = get_change_report(report_id)
+
+    if report is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Change report '{report_id}' not found.",
+        )
 
     return report
 

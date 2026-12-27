@@ -1,6 +1,8 @@
 
 import json
 import hashlib
+import os
+import tempfile
 
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,9 +14,7 @@ VERSIONS_DIR = PROJECT_ROOT / "data" / "versions"
 
 
 def calculate_checksum(data: str) -> str:
-    """
-    Calculate the SHA-256 checksum of content.
-    """
+    """Calculate the SHA-256 checksum of content."""
 
     return hashlib.sha256(
         data.encode("utf-8")
@@ -25,9 +25,7 @@ def create_snapshot(
     articles: list,
     metadata: dict
 ) -> dict:
-    """
-    Create a historical snapshot of the AI Act.
-    """
+    """Create a historical snapshot of the AI Act."""
 
     articles_data = [
         article.model_dump()
@@ -59,10 +57,56 @@ def create_snapshot(
     return snapshot
 
 
+def write_json_atomically(
+    output_file: Path,
+    data: dict | list
+) -> None:
+    """Write JSON to a temporary file before replacing the target."""
+
+    output_file.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    temporary_path = None
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=output_file.parent,
+            prefix=f".{output_file.name}.",
+            suffix=".tmp",
+            delete=False
+        ) as temporary_file:
+
+            temporary_path = Path(temporary_file.name)
+
+            json.dump(
+                data,
+                temporary_file,
+                ensure_ascii=False,
+                indent=4
+            )
+
+            temporary_file.flush()
+            os.fsync(temporary_file.fileno())
+
+        os.replace(
+            temporary_path,
+            output_file
+        )
+
+    finally:
+        if (
+            temporary_path is not None
+            and temporary_path.exists()
+        ):
+            temporary_path.unlink()
+
+
 def save_snapshot(snapshot: dict) -> Path:
-    """
-    Save a snapshot without overwriting existing versions.
-    """
+    """Save a snapshot atomically without overwriting existing versions."""
 
     VERSIONS_DIR.mkdir(
         parents=True,
@@ -77,24 +121,16 @@ def save_snapshot(snapshot: dict) -> Path:
     output_file = VERSIONS_DIR / filename
 
     if not output_file.exists():
-        with output_file.open(
-            "w",
-            encoding="utf-8"
-        ) as file:
-            json.dump(
-                snapshot,
-                file,
-                ensure_ascii=False,
-                indent=4
-            )
+        write_json_atomically(
+            output_file,
+            snapshot
+        )
 
     return output_file
 
 
 def load_snapshot(snapshot_file: Path) -> dict:
-    """
-    Load a previously saved snapshot.
-    """
+    """Load a previously saved snapshot."""
 
     with snapshot_file.open(
         "r",
@@ -102,13 +138,12 @@ def load_snapshot(snapshot_file: Path) -> dict:
     ) as file:
         return json.load(file)
 
+
 def compare_snapshots(
     old_snapshot: dict,
     new_snapshot: dict
 ) -> dict:
-    """
-    Compare two snapshots and identify article changes.
-    """
+    """Compare two snapshots and identify article changes."""
 
     old_articles = {
         article["article_number"]: article
@@ -172,13 +207,12 @@ def compare_snapshots(
         }
     }
 
+
 def generate_change_report(
     old_snapshot: dict,
     new_snapshot: dict
 ) -> dict:
-    """
-    Generate a structured report comparing two snapshots.
-    """
+    """Generate a structured report comparing two snapshots."""
 
     changes = compare_snapshots(
         old_snapshot,
@@ -204,18 +238,21 @@ def generate_change_report(
 
     return report
 
+
 def list_snapshots() -> list[dict]:
-    """
-    Return all saved document snapshots.
-    """
+    """Return all saved document snapshots in chronological order."""
 
     if not VERSIONS_DIR.exists():
         return []
 
     snapshots = []
 
-    for file in sorted(VERSIONS_DIR.glob("*.json")):
-        with file.open("r", encoding="utf-8") as f:
-            snapshots.append(json.load(f))
+    for snapshot_file in VERSIONS_DIR.glob("*.json"):
+        snapshots.append(
+            load_snapshot(snapshot_file)
+        )
 
-    return snapshots
+    return sorted(
+        snapshots,
+        key=lambda snapshot: snapshot["recorded_at"]
+    )
