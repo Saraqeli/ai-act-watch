@@ -17,7 +17,10 @@ SOURCE_URL = (
 )
 
 
-def generate_metadata(xml_content: str) -> dict:
+def generate_metadata(
+    xml_content: str,
+    language: str = "en",
+) -> dict:
     """
     Generate metadata for a downloaded EU AI Act document.
     """
@@ -33,6 +36,9 @@ def generate_metadata(xml_content: str) -> dict:
         "celex_id": CELEX_ID,
         "source": "EUR-Lex",
         "source_url": SOURCE_URL,
+        "language": language,
+        "publication_date": "2024-07-12",
+        "version_type": "original_official_journal",
         "retrieved_at": datetime.now(
             timezone.utc
         ).isoformat(),
@@ -46,13 +52,17 @@ def generate_metadata(xml_content: str) -> dict:
 
 def save_metadata(
     xml_content: str,
-    output_file: Path = METADATA_FILE
+    output_file: Path = METADATA_FILE,
+    language: str = "en",
 ) -> dict:
     """
     Generate metadata and save it as JSON.
     """
 
-    metadata = generate_metadata(xml_content)
+    metadata = generate_metadata(
+        xml_content,
+        language=language
+    )
 
     output_file.parent.mkdir(
         parents=True,

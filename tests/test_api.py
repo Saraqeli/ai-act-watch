@@ -65,3 +65,9 @@ def test_search_empty_query():
     )
 
     assert response.status_code == 422
+
+def test_get_versions():
+    response = client.get("/api/v1/act/versions")
+
+    assert response.status_code == 200
+    assert isinstance(response.json(), list)
