@@ -2,6 +2,7 @@
 import asyncio
 import json
 from pathlib import Path
+from app.services.metadata import save_metadata
 
 from app.services.eurlex import (
     download_ai_act,
@@ -19,6 +20,12 @@ async def main():
     print("\n1. Downloading the EU AI Act...")
 
     xml_content = await download_ai_act()
+    
+    metadata = save_metadata(xml_content)
+    print("\nDocument metadata generated!")
+    print("CELEX ID:", metadata["celex_id"])
+    print("SHA-256:", metadata["sha256"])
+    print("Retrieved at:", metadata["retrieved_at"])
 
     print("Download successful!")
     print("Document length:", len(xml_content))
